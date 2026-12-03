@@ -2170,6 +2170,100 @@ function statWetterfuehlig(ziel, K) {
     ...TAFELN.map(T => T.x(n) == null ? '–' : T.fmt(T.x(n)))]));
 }
 
+// --- Mondphase: rennt Mimi bei Neumond mehr? (Vermutung seit 03.12.2026, Auswertung im hamsti-LOGBUCH) ---
+// Mondalter = Tage seit dem letzten Neumond, gerechnet für die Mitternacht der Nacht (Abend des Datums).
+// Mittlerer synodischer Monat ab dem Neumond 06.01.2000 18:14 UTC, genau auf etwa einen halben Tag.
+const SYNODISCH = 29.530589, NEUMOND_REF = Date.UTC(2000, 0, 6, 18, 14);
+const mondAlter = datum => {
+  const t = (Date.parse(datum + 'T00:00:00Z') + 86400000 - NEUMOND_REF) / 86400000;
+  return ((t % SYNODISCH) + SYNODISCH) % SYNODISCH;
+};
+const mondLicht = a => (1 - Math.cos(2 * Math.PI * a / SYNODISCH)) / 2;
+const MONDE = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
+const MONDNAMEN = ['Neumond', 'zunehmende Sichel', 'erstes Viertel', 'zunehmend', 'Vollmond', 'abnehmend', 'letztes Viertel', 'abnehmende Sichel'];
+const mondAchtel = a => Math.round(a / SYNODISCH * 8) % 8;
+const FARBE_MOND = '#6b7bd6';
+function statMond(ziel, N) {
+  const c = karte(ziel, '🌙 Rennt Mimi nach dem Mond?', 'Säulen: Strecke je Nacht. Blauer Hintergrund: wie hell der Mond in der Nacht ist (je dunkler das Blau, desto voller der Mond).');
+  const B = c.dia.clientWidth || 600, H = 230, L = 42, R = 10, O = 30, U = 24;
+  const ys = N.map(n => n.sum.km).filter(v => v != null), yMax = Math.max(1, ...ys) * 1.12;
+  const y = skala(0, yMax, H - U, O), band = (B - L - R) / N.length, bw = Math.min(24, Math.max(1, band - 2));
+  const svg = sv('svg', { viewBox: `0 0 ${B} ${H}` });
+  // Mondlicht als Hintergrundband, darüber 🌑/🌕 an den Nächten mit Neu- und Vollmond
+  N.forEach((n, i) => {
+    const a = mondAlter(n.datum);
+    sv('rect', { x: L + i * band, y: O, width: band, height: H - U - O, fill: FARBE_MOND, 'shape-rendering': 'crispEdges', 'fill-opacity': (mondLicht(a) * 0.28).toFixed(3) }, svg);
+    const neu = Math.min(a, SYNODISCH - a) < 0.5, voll = Math.abs(a - SYNODISCH / 2) < 0.5;
+    if (neu || voll) {
+      sv('line', { x1: L + (i + 0.5) * band, x2: L + (i + 0.5) * band, y1: O, y2: H - U, stroke: '#8a8fb8', 'stroke-dasharray': '3 3', 'stroke-width': 1 }, svg);
+      svText(svg, L + (i + 0.5) * band, O - 8, neu ? '🌑' : '🌕', { 'text-anchor': 'middle', style: 'font-size:16px' });
+    }
+  });
+  for (const v of ticks(0, yMax)) {
+    sv('line', { x1: L, x2: B - R, y1: y(v), y2: y(v), class: v ? 'gitter' : 'achse' }, svg);
+    svText(svg, L - 6, y(v) + 4, zahl(v), { 'text-anchor': 'end' });
+  }
+  const jede = Math.max(1, Math.ceil(44 / band));
+  N.forEach((n, i) => {
+    const x0 = L + i * band, v = n.sum.km, a = mondAlter(n.datum);
+    if ((N.length - 1 - i) % jede === 0) svText(svg, x0 + band / 2, H - 6, datumKurz(n), { 'text-anchor': 'middle' });
+    if (v == null) return;
+    const g = sv('g', {}, svg);
+    sv('rect', { x: x0, y: O, width: band, height: H - U - O, fill: 'transparent', class: 'treffer' }, g);
+    const h = y(0) - y(v);
+    if (h > 0) saeule(g, x0 + (band - bw) / 2, y(v), bw, h, FARBE.rad).style.opacity = luecke(n) || !n.komplett ? 0.45 : 1;
+    mitTip(g, () => [n.titel, [[komma(v, 2) + ' km', 'gerannt', FARBE.rad], [MONDE[mondAchtel(a)] + ' ' + Math.round(mondLicht(a) * 100) + ' %', 'Mond beleuchtet', FARBE_MOND]]]);
+    klickbar(g, () => oeffneNacht(n.datum));
+  });
+  c.dia.replaceChildren(svg);
+
+  // Mondkreis: Ø Strecke je Mondphase (Achtel), nur volle Nächte
+  const Kv = N.filter(n => n.komplett && !luecke(n) && n.sum.km != null);
+  const fach = dom('div', null, c.dia);
+  dom('h3', null, fach, 'Ø Strecke je Mondphase');
+  const kreis = dom('div', 'diagramm', fach);
+  const achtel = MONDE.map((_, k) => Kv.filter(n => mondAchtel(mondAlter(n.datum)) === k));
+  saeulen(kreis, {
+    farbe: FARBE.rad, achse: zahl, hoehe: 180, labelAbstand: 0, beschrifte: achtel.map((_, k) => k),
+    mittel: Kv.length ? mittelwert(Kv.map(n => n.sum.km)) : null,
+    daten: achtel.map((ns, k) => {
+      const v = ns.length ? mittelwert(ns.map(n => n.sum.km)) : null;
+      return { label: MONDE[k], v, wert: v == null ? '' : komma(v, 1),
+        tip: [MONDNAMEN[k], [[v == null ? '–' : komma(v, 2) + ' km', 'im Schnitt', FARBE.rad], [String(ns.length), ns.length === 1 ? 'Nacht' : 'Nächte']]] };
+    }),
+  });
+  kreis.querySelectorAll('text').forEach(t => { if (MONDE.includes(t.textContent)) t.style.fontSize = '18px'; });
+
+  // Einordnung, live aus den Daten
+  if (Kv.length >= 20) {
+    const p = pearson(Kv.map(n => mondLicht(mondAlter(n.datum))), Kv.map(n => n.sum.km));
+    const um = ks => { const ns = ks.flatMap(k => achtel[k]); return ns.length ? mittelwert(ns.map(n => n.sum.km)) : 0; };
+    const neu = um([7, 0, 1]), voll = um([3, 4, 5]);
+    const st = Math.abs(p.r) < 0.3 ? 'Im Moment ist kein klarer Zusammenhang zu sehen.'
+      : p.r < 0 ? `Je heller der Mond, desto weniger rennt Mimi: um Neumond im Schnitt ${komma(neu, 1)} km, um Vollmond ${komma(voll, 1)} km (r = ${komma(p.r, 2)}).`
+      : `Überraschung: Je heller der Mond, desto mehr rennt Mimi (r = ${komma(p.r, 2)}).`;
+    einsicht(c.dia, st);
+  }
+  einsicht(c.dia, 'Unsere Vermutung: Bei Vollmond ist Mimi vorsichtiger. Wilde Hamster müssen sich vor Eulen hüten, und in hellen Nächten sind sie leichter zu sehen. Viele Nagetiere sind deshalb bei Vollmond weniger unterwegs.');
+  if (N.length) {
+    const letzte = N[N.length - 1].datum, zyklen = (Date.parse(letzte) - Date.parse(N[0].datum)) / 86400000 / SYNODISCH;
+    let t = Date.parse(letzte + 'T00:00:00Z');
+    for (let i = 0; i < 31; i++) {
+      t += 86400000;
+      const d = new Date(t).toISOString().slice(0, 10), a = mondAlter(d);
+      if (Math.min(a, SYNODISCH - a) < 0.5) {
+        const wt = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(t).getUTCDay()];
+        einsicht(c.dia, `🔮 Nächster Neumond: Nacht ${wt} ${d.slice(8, 10)}.${d.slice(5, 7)}. Stimmt die Vermutung, rennt Mimi in den Nächten um diesen Termin wieder deutlich mehr. Bisher sind es erst ${komma(zyklen, 1)} Mondzyklen, das kann noch Zufall sein.`);
+        break;
+      }
+    }
+  }
+  tabelle(c.tab, ['Nacht', 'Strecke', 'Mondphase', 'Mond beleuchtet'], N.map(n => {
+    const a = mondAlter(n.datum);
+    return [n.titel, n.sum.km == null ? '–' : komma(n.sum.km, 2) + ' km', MONDE[mondAchtel(a)] + ' ' + MONDNAMEN[mondAchtel(a)], Math.round(mondLicht(a) * 100) + ' %'];
+  }));
+}
+
 // --- Mimi-Kraftwerk: wie viel Strom hätte ein Dynamo am Rad erzeugt? (Gedankenspiel) ---
 // Der Dynamo bremst das Rad wie eine Steigung: Mimi schiebt mit 20 % seines Gewichts, der Dynamo macht
 // 60 % davon zu Strom. Energie = Kraft × Strecke, also reicht die gemessene Strecke.
@@ -2254,6 +2348,7 @@ function baueStatistik(erzwingen) {
   statStart(ziel, N);
   statWetterVerlauf(ziel, N);
   statWetterfuehlig(ziel, K);
+  statMond(ziel, N);
   statTrommelnTempo(ziel, K);
 }
 
