@@ -1,5 +1,20 @@
 [
  {
+  "night": "2027-01-01",
+  "complete": true,
+  "rad_minutes": 47.4,
+  "wuehlen_minutes": 12.7,
+  "runs": 2,
+  "first": "2027-01-01T22:12:23+01:00",
+  "last": "2027-01-02T05:07:31+01:00",
+  "longest_run_minutes": 38.9,
+  "coverage_minutes": 1440,
+  "night_minutes": 1440,
+  "distance_km": 2.21,
+  "speed_kmh": 2.8,
+  "drum_salvos": 3
+ },
+ {
   "night": "2026-12-31",
   "complete": true,
   "rad_minutes": 41.2,
